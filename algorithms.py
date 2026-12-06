@@ -306,8 +306,11 @@ def minimax_alpha_beta(
 
     if is_max:
         best_score = -math.inf
+        evaluated_any = False
         for move in moves:
             if deadline is not None and time.perf_counter() >= deadline:
+                if not evaluated_any:
+                    return evaluator(state, max_player), best_move
                 break
             child = _apply_move(state, move)
             child_cur = _current_player(child)
@@ -322,6 +325,7 @@ def minimax_alpha_beta(
                 deadline=deadline,
                 eval_fn=evaluator,
             )
+            evaluated_any = True
             if score > best_score:
                 best_score = score
                 best_move = move
@@ -332,8 +336,11 @@ def minimax_alpha_beta(
         return best_score, best_move
 
     best_score = math.inf
+    evaluated_any = False
     for move in moves:
         if deadline is not None and time.perf_counter() >= deadline:
+            if not evaluated_any:
+                return evaluator(state, max_player), best_move
             break
         child = _apply_move(state, move)
         child_cur = _current_player(child)
@@ -348,6 +355,7 @@ def minimax_alpha_beta(
             deadline=deadline,
             eval_fn=evaluator,
         )
+        evaluated_any = True
         if score < best_score:
             best_score = score
             best_move = move

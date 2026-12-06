@@ -15,6 +15,7 @@ from typing import Any, Callable, Sequence
 
 from algorithms import (
     Coord,
+    _evaluate_state,
     astar_shortest_path,
     bfs_flood_fill,
     minimax_alpha_beta,
@@ -129,23 +130,25 @@ class StarterAgent:
         # 1. Fast 1-ply baseline + optional spatial A*/BFS evaluation.
         best_move = legal_moves[0]
         best_score = -math.inf
-        move_scores: list[tuple[float, Any]] = []
+        move_scores: list[tuple[float, int, Any]] = []
 
-        for move in legal_moves:
+        for idx, move in enumerate(legal_moves):
             if time.perf_counter() >= deadline:
                 self.timeout_fallbacks += 1
                 return best_move
             child = state.apply_move(move)
             score = self._evaluate_child(state, child, move, player_id, deadline)
-            move_scores.append((score, move))
+            move_scores.append((score, idx, move))
             if score > best_score:
                 best_score = score
                 best_move = move
 
         # 2. Iterative-deepening alpha-beta search if time remains.
         if self.max_depth >= 2 and time.perf_counter() < deadline:
-            spatial_by_move = dict((m, s) for s, m in move_scores)
-            ordered_moves = [m for _, m in sorted(move_scores, key=lambda x: x[0], reverse=True)]
+            spatial_by_idx = {idx: s for s, idx, _ in move_scores}
+            ordered_moves = [
+                (idx, m) for _, idx, m in sorted(move_scores, key=lambda x: x[0], reverse=True)
+            ]
             for depth in range(2, self.max_depth + 1):
                 if time.perf_counter() >= deadline:
                     break
@@ -153,7 +156,7 @@ class StarterAgent:
                 depth_best_score = -math.inf
                 depth_best_move = best_move
                 alpha = -math.inf
-                for move in ordered_moves:
+                for idx, move in ordered_moves:
                     if time.perf_counter() >= deadline:
                         completed = False
                         break
@@ -172,7 +175,7 @@ class StarterAgent:
                         deadline=deadline,
                     )
                     # Blend deeper tactical score with root spatial navigation bonus.
-                    combined = score + (0.25 * (spatial_by_move[move] - float(child.evaluate(player_id))))
+                    combined = score + (0.25 * (spatial_by_idx[idx] - _evaluate_state(child, player_id)))
                     if combined > depth_best_score:
                         depth_best_score = combined
                         depth_best_move = move
@@ -186,8 +189,8 @@ class StarterAgent:
 
         # 3. Optional Monte Carlo tie-breaker when top moves are near-identical.
         if self.mc_simulations > 0 and len(move_scores) > 1 and time.perf_counter() < deadline:
-            top_score = max(s for s, _ in move_scores)
-            tied = [m for s, m in move_scores if abs(s - top_score) < 1e-6]
+            top_score = max(s for s, _, _ in move_scores)
+            tied = [m for s, _, m in move_scores if abs(s - top_score) < 1e-6]
             if len(tied) > 1:
                 sims_each = max(1, min(self.mc_simulations, 8) // len(tied))
                 mc_best = best_move
@@ -214,7 +217,7 @@ class StarterAgent:
 
     def _eval_with_spatial(self, state: Any, player_id: Any) -> float:
         """Combine state's built-in evaluation with generic spatial features."""
-        base = float(state.evaluate(player_id))
+        base = _evaluate_state(state, player_id)
         return base + self._spatial_bonus(state, player_id, deadline=None)
 
     def _evaluate_child(
@@ -226,7 +229,7 @@ class StarterAgent:
         deadline: float,
     ) -> float:
         """Score an immediate successor state before `deadline`."""
-        base = float(child.evaluate(player_id))
+        base = _evaluate_state(child, player_id)
         bonus = self._spatial_bonus(child, player_id, deadline=deadline)
         return base + bonus
 
